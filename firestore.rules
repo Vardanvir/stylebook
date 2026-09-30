@@ -1,0 +1,286 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // HELPER FUNCTIONS
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isSalonOwner(salonId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/salons/$(salonId)) &&
+        get(/databases/$(database)/documents/salons/$(salonId)).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // 1. ADMINS COLLECTION (Phase 2 — unchanged)
+    // The admins collection must NEVER be user-writable.
+    // Self-promotion is strictly blocked.
+    // =========================================================================
+    match /admins/{adminId} {
+      allow read: if isAuthenticated() && (request.auth.uid == adminId || isAdmin());
+      allow write: if false; // NEVER user-writable via client SDK
+    }
+
+    // =========================================================================
+    // 2. USERS COLLECTION
+    // Schema: uid, email, displayName, photoURL, role, phone, preferences,
+    //         createdAt, updatedAt
+    // =========================================================================
+    match /users/{userId} {
+      // User can read their own profile; Admin can read all users
+      allow read: if isOwner(userId) || isAdmin();
+
+      // Users can only register as "customer" or "salon", NEVER "admin"
+      allow create: if isOwner(userId) &&
+        request.resource.data.uid == userId &&
+        (request.resource.data.role == "customer" || request.resource.data.role == "salon");
+
+      // Users can update their own profile, but role, uid, email, and createdAt are immutable
+      allow update: if isOwner(userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.email == resource.data.email &&
+        (!("createdAt" in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+
+      // Account deletion allowed by user themselves or admin
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 3. SALONS COLLECTION
+    // Schema: ownerId, name, description, address, city, photos, coverImage,
+    //         phone, email, status, workingHours, rating, totalReviews, media,
+    //         location, createdAt, updatedAt
+    // =========================================================================
+    match /salons/{salonId} {
+      // Approved salons are public; Pending/Rejected only viewable by owner or admin
+      allow read: if resource.data.status == "approved" ||
+        (isAuthenticated() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      // Salon registration: authenticated user must be owner, initial status must be pending, ratings zeroed
+      allow create: if isAuthenticated() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.status == "pending" &&
+        request.resource.data.rating == 0 &&
+        request.resource.data.totalReviews == 0;
+
+      // Status updates: ONLY admin
+      // Owner updates: can update info/media/workingHours, CANNOT change ownerId, status, rating, totalReviews, createdAt
+      allow update: if isAdmin() ||
+        (isAuthenticated() &&
+         resource.data.ownerId == request.auth.uid &&
+         request.resource.data.ownerId == resource.data.ownerId &&
+         request.resource.data.status == resource.data.status &&
+         request.resource.data.rating == resource.data.rating &&
+         request.resource.data.totalReviews == resource.data.totalReviews &&
+         (!("createdAt" in resource.data) || request.resource.data.createdAt == resource.data.createdAt));
+
+      // Salons can only be deleted by Admin
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // 4. STYLISTS COLLECTION
+    // Schema: salonId, name, bio, profileImage, portfolio, specializations,
+    //         experienceYears, rating, totalReviews, isActive, workingDays,
+    //         workingHours, slotDurationMins, tags, skillScore, createdAt,
+    //         updatedAt
+    // =========================================================================
+    match /stylists/{stylistId} {
+      // Stylists are public for booking
+      allow read: if true;
+
+      // Only the verified owner of the salon can create a stylist for that salon
+      allow create: if isSalonOwner(request.resource.data.salonId);
+
+      // Only the verified owner of the salon can update a stylist, and salonId is immutable
+      allow update: if isSalonOwner(resource.data.salonId) &&
+        request.resource.data.salonId == resource.data.salonId;
+
+      // Only the verified owner of the salon or an admin can delete a stylist
+      // Note: Application layer prefers soft-delete (isActive: false) over hard delete.
+      allow delete: if isSalonOwner(resource.data.salonId) || isAdmin();
+
+      // Phase 4: Stylist calendar reservation lock documents are completely client-protected
+      match /calendar/{date} {
+        allow read, write: if false; // Server-side Admin SDK transactions ONLY
+      }
+    }
+
+    // =========================================================================
+    // 5. SERVICES COLLECTION (Phase 3 — NEW)
+    // Schema: salonId, name, description, category, price, durationMinutes,
+    //         active, createdAt, updatedAt
+    // =========================================================================
+    match /services/{serviceId} {
+      // Services are publicly readable for booking
+      allow read: if true;
+
+      // Only the verified owner of the salon can create a service
+      allow create: if isSalonOwner(request.resource.data.salonId);
+
+      // Only the salon owner can update, and salonId is immutable
+      allow update: if isSalonOwner(resource.data.salonId) &&
+        request.resource.data.salonId == resource.data.salonId;
+
+      // Deletion by salon owner or admin
+      allow delete: if isSalonOwner(resource.data.salonId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 6. BOOKINGS COLLECTION (Phase 2, 3 + Phase 4 server-only updates)
+    // Schema: customerId, salonId, stylistId, serviceId, date, timeSlot,
+    //         startTime, endTime, status, notes, serviceNote, reviewId,
+    //         customerNameSnapshot, salonNameSnapshot, stylistNameSnapshot,
+    //         serviceNameSnapshot, servicePrice, serviceDurationMinutes,
+    //         createdAt, updatedAt
+    //
+    // Legacy fields: customerName, customerEmail, customerPhone, stylistName
+    // =========================================================================
+    match /bookings/{bookingId} {
+      // Readable by customer, salon owner, or admin
+      allow read: if isAuthenticated() &&
+        (request.auth.uid == resource.data.customerId ||
+         isSalonOwner(resource.data.salonId) ||
+         isAdmin());
+
+      // Phase 4: Direct client creation strictly forbidden.
+      // All bookings MUST be created server-side via POST /api/bookings to enforce
+      // atomic double-booking prevention, snapshots, and business rules.
+      allow create: if false;
+
+      // Ownership boundaries & snapshots are strictly immutable.
+      // Client updates: only customer linking reviewId after creating a review.
+      // All status transitions are executed server-side via /api/bookings/[id]/status.
+      allow update: if isAuthenticated() &&
+        request.resource.data.customerId == resource.data.customerId &&
+        request.resource.data.salonId == resource.data.salonId &&
+        request.resource.data.stylistId == resource.data.stylistId &&
+        (!("createdAt" in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!("serviceId" in resource.data) || request.resource.data.serviceId == resource.data.serviceId) &&
+        (
+          // Customer can link reviewId
+          (request.auth.uid == resource.data.customerId &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(["reviewId", "updatedAt"])) ||
+          // Admin override
+          isAdmin()
+        );
+
+      // Bookings are historical business records and must never be deleted
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 7. REVIEWS COLLECTION (unchanged from Phase 2)
+    // Schema: bookingId, customerId, stylistId, salonId, rating, comment,
+    //         photos, createdAt, updatedAt
+    // =========================================================================
+    match /reviews/{reviewId} {
+      // Reviews are publicly readable
+      allow read: if true;
+
+      // Customer creates review: must be authenticated, rating must be between 1 and 5
+      allow create: if isAuthenticated() &&
+        request.resource.data.customerId == request.auth.uid &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5;
+
+      // Review author can edit comment/rating/photos, but cannot change ownership/targets
+      allow update: if isAuthenticated() &&
+        request.auth.uid == resource.data.customerId &&
+        request.resource.data.customerId == resource.data.customerId &&
+        request.resource.data.bookingId == resource.data.bookingId &&
+        request.resource.data.salonId == resource.data.salonId &&
+        request.resource.data.stylistId == resource.data.stylistId &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5;
+
+      // Deletion: author or admin
+      allow delete: if isAuthenticated() &&
+        (request.auth.uid == resource.data.customerId || isAdmin());
+    }
+
+    // =========================================================================
+    // 8. FAVORITES COLLECTION (Phase 3 — NEW)
+    // Schema: userId, salonId, stylistId (optional), createdAt
+    // =========================================================================
+    match /favorites/{favoriteId} {
+      // User can read their own favorites
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+
+      // User can create a favorite for themselves
+      allow create: if isAuthenticated() &&
+        request.resource.data.userId == request.auth.uid;
+
+      // Favorites are immutable — delete and re-create instead
+      allow update: if false;
+
+      // User can delete their own favorite
+      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // 9. NOTIFICATIONS COLLECTION (Phase 3 — NEW, structure only)
+    // Schema: userId, type, title, message, read, data, createdAt
+    //
+    // Notifications are server-managed. Clients can only read their own
+    // notifications and mark them as read.
+    // =========================================================================
+    match /notifications/{notificationId} {
+      // User can read their own notifications
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+
+      // Notifications are created server-side only
+      allow create: if false;
+
+      // User can only mark their notification as read
+      allow update: if isAuthenticated() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["read"]);
+
+      // Notifications cannot be deleted by clients
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 10. BLOCKED SLOTS COLLECTION (Phase 3 — NEW, structure only)
+    // Schema: salonId, stylistId, date, startTime, endTime, reason,
+    //         createdAt, updatedAt
+    // =========================================================================
+    match /blocked_slots/{blockedSlotId} {
+      // Publicly readable for availability checking
+      allow read: if true;
+
+      // Only the salon owner can create blocked slots
+      allow create: if isSalonOwner(request.resource.data.salonId);
+
+      // Salon owner can update, salonId is immutable
+      allow update: if isSalonOwner(resource.data.salonId) &&
+        request.resource.data.salonId == resource.data.salonId;
+
+      // Salon owner or admin can delete
+      allow delete: if isSalonOwner(resource.data.salonId) || isAdmin();
+    }
+
+    // Catch-all deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

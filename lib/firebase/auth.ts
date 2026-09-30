@@ -7,8 +7,11 @@ import {
   onAuthStateChanged,
   User,
 } from "firebase/auth";
-import { doc, setDoc, getDoc } from "firebase/firestore";
+import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "./config";
+import { UserRole } from "@/types";
+
+import { isValidRegistrationRole } from "@/lib/validation";
 
 const googleProvider = new GoogleAuthProvider();
 
@@ -16,8 +19,11 @@ export const registerWithEmail = async (
   email: string,
   password: string,
   displayName: string,
-  role: "customer" | "salon" | "admin"
+  role: "customer" | "salon"
 ) => {
+  if (!isValidRegistrationRole(role)) {
+    throw new Error("Invalid registration role. Admin registration is prohibited.");
+  }
   const result = await createUserWithEmailAndPassword(auth, email, password);
   await setDoc(doc(db, "users", result.user.uid), {
     uid: result.user.uid,
@@ -30,8 +36,8 @@ export const registerWithEmail = async (
       favoriteStyles: [],
       favoriteStylists: [],
     },
-    bookingHistory: [],
-    createdAt: new Date(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   });
   return result.user;
 };
@@ -56,8 +62,8 @@ export const loginWithGoogle = async (role: "customer" | "salon") => {
         favoriteStyles: [],
         favoriteStylists: [],
       },
-      bookingHistory: [],
-      createdAt: new Date(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
   }
   return result.user;
@@ -71,10 +77,10 @@ export const onAuthChange = (callback: (user: User | null) => void) => {
   return onAuthStateChanged(auth, callback);
 };
 
-export const getUserRole = async (uid: string) => {
+export const getUserRole = async (uid: string): Promise<UserRole | null> => {
   const userDoc = await getDoc(doc(db, "users", uid));
   if (userDoc.exists()) {
-    return userDoc.data().role;
+    return userDoc.data().role as UserRole;
   }
   return null;
 };

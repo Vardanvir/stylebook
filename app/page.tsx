@@ -120,7 +120,7 @@ export default function HomePage() {
               <span className="text-[#E8714A]">Perfect Stylist</span>
             </h1>
             <p className="text-gray-300 max-w-xl mb-8 text-lg leading-relaxed">
-              StyleBook is India's premier stylist booking platform. Discover
+              StyleBook is India&apos;s premier stylist booking platform. Discover
               talented stylists, view their portfolios, and book the person —
               not just the service.
             </p>
@@ -152,27 +152,23 @@ export default function HomePage() {
       </div>
 
       {/* STATS */}
-      <section className="py-16 px-10 bg-[#0a0a0a]">
-        <div className="max-w-6xl mx-auto grid grid-cols-3 gap-8 text-center">
-          {[
-            { number: stats.salons > 0 ? `${stats.salons}+` : "50+", label: "Salons Listed" },
-            { number: "10k+", label: "Happy Customers" },
-            { number: "25k+", label: "Bookings Made" },
-          ].map((stat, i) => (
+      {stats.salons > 0 && (
+        <section className="py-16 px-10 bg-[#0a0a0a]">
+          <div className="max-w-6xl mx-auto flex justify-center">
             <motion.div
-              key={i}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.1 + 0.5 }}
+              transition={{ delay: 0.5 }}
+              className="text-center"
             >
               <div className="text-5xl font-serif font-bold text-[#E8714A]">
-                {stat.number}
+                {stats.salons}+
               </div>
-              <div className="text-gray-400 mt-2">{stat.label}</div>
+              <div className="text-gray-400 mt-2">Partner Salons</div>
             </motion.div>
-          ))}
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
 
       {/* HOW IT WORKS */}
       <section id="services" className="py-24 px-10 bg-[#111111]">
@@ -292,6 +288,13 @@ export default function HomePage() {
       {/* FEATURED SALONS */}
       <section className="py-24 px-10 bg-[#0a0a0a]">
         <div className="max-w-6xl mx-auto">
+          {salons.length === 0 && (
+            <div className="mb-4 text-center">
+              <span className="inline-block px-3 py-1 bg-yellow-500/10 text-yellow-400 border border-yellow-500/20 rounded-full text-xs font-medium">
+                ✦ Showing example salons — real salons will appear once partners join
+              </span>
+            </div>
+          )}
           <motion.div {...fadeUp} className="flex items-end justify-between mb-12">
             <div>
               <div className="flex items-center gap-3 mb-4">
@@ -311,9 +314,9 @@ export default function HomePage() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {(salons.length > 0 ? salons.slice(0, 3) : [
-              { id: "1", name: "The Style Studio", city: "Mumbai", description: "Premium grooming for the modern gentleman.", coverImage: "https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?w=600&q=80", rating: 4.9, featured: true, address: "Mumbai", },
-              { id: "2", name: "Luxe Cuts", city: "Delhi", description: "Where luxury meets precision cutting.", coverImage: "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=600&q=80", rating: 4.8, featured: true, address: "Delhi" },
-              { id: "3", name: "Crown Barbershop", city: "Bangalore", description: "Top-rated barbershop with expert stylists.", coverImage: "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=600&q=80", rating: 4.7, featured: true, address: "Bangalore" },
+              { id: "demo-1", name: "The Style Studio", city: "Mumbai", description: "Premium grooming for the modern gentleman.", coverImage: "https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?w=600&q=80", rating: 0, featured: false, address: "Mumbai", },
+              { id: "demo-2", name: "Luxe Cuts", city: "Delhi", description: "Where luxury meets precision cutting.", coverImage: "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=600&q=80", rating: 0, featured: false, address: "Delhi" },
+              { id: "demo-3", name: "Crown Barbershop", city: "Bangalore", description: "Top-rated barbershop with expert stylists.", coverImage: "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=600&q=80", rating: 0, featured: false, address: "Bangalore" },
             ]).map((salon, i) => (
               <motion.div
                 key={salon.id}
@@ -369,6 +372,13 @@ export default function HomePage() {
       {/* REVIEWS */}
       <section className="py-24 px-10 bg-[#111111]">
         <div className="max-w-6xl mx-auto">
+          {reviews.length === 0 && (
+            <div className="mb-4 text-center">
+              <span className="inline-block px-3 py-1 bg-yellow-500/10 text-yellow-400 border border-yellow-500/20 rounded-full text-xs font-medium">
+                ✦ Showing example reviews — real reviews will appear as customers leave feedback
+              </span>
+            </div>
+          )}
           <motion.div {...fadeUp} className="text-center mb-12">
             <div className="flex items-center justify-center gap-3 mb-4">
               <div className="w-8 h-0.5 bg-[#E8714A]" />
@@ -390,7 +400,7 @@ export default function HomePage() {
                 transition={{ delay: i * 0.1 + 0.2 }}
                 className="bg-white/5 rounded-2xl p-6 border border-white/10"
               >
-                <div className="text-4xl text-[#E8714A] mb-4">"</div>
+                <div className="text-4xl text-[#E8714A] mb-4">&quot;</div>
                 <p className="text-gray-300 leading-relaxed mb-6">{review.comment}</p>
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-[#E8714A] flex items-center justify-center text-white font-bold">
@@ -484,7 +494,7 @@ export default function HomePage() {
               Style<span className="text-[#E8714A]">Book</span>
             </h3>
             <p className="leading-relaxed text-sm">
-              India's premier stylist booking platform. Book the person, not just the service.
+              India&apos;s premier stylist booking platform. Book the person, not just the service.
             </p>
           </div>
           <div>

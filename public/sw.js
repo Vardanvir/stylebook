@@ -1,9 +1,5 @@
-const CACHE_NAME = "stylebook-v1";
+const CACHE_NAME = "stylebook-v2";
 const STATIC_ASSETS = [
-  "/",
-  "/browse",
-  "/login",
-  "/register",
   "/manifest.json",
 ];
 
@@ -33,21 +29,26 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   if (event.request.url.includes("firebase")) return;
 
+  // Never cache Next.js build assets — they change on every build/restart
+  // and caching them causes RSC dev/prod version mismatch errors
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith("/_next/")) return;
+
+  // Network-first strategy: always try the network, fall back to cache
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) return cachedResponse;
-      return fetch(event.request)
-        .then((response) => {
-          if (!response || response.status !== 200) return response;
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseClone);
-          });
-          return response;
-        })
-        .catch(() => {
-          return caches.match("/");
+    fetch(event.request)
+      .then((response) => {
+        if (!response || response.status !== 200) return response;
+        const responseClone = response.clone();
+        caches.open(CACHE_NAME).then((cache) => {
+          cache.put(event.request, responseClone);
         });
-    })
+        return response;
+      })
+      .catch(() => {
+        return caches.match(event.request).then((cachedResponse) => {
+          return cachedResponse || caches.match("/");
+        });
+      })
   );
 });

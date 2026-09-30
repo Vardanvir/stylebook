@@ -1,0 +1,73 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // =========================================================================
+    // HELPER FUNCTIONS & GUARDS
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+
+    function isSalonOwner(salonId) {
+      return isAuthenticated() &&
+        firestore.exists(/databases/(default)/documents/salons/$(salonId)) &&
+        firestore.get(/databases/(default)/documents/salons/$(salonId)).data.ownerId == request.auth.uid;
+    }
+
+    function isStylistSalonOwner(stylistId) {
+      return isAuthenticated() &&
+        firestore.exists(/databases/(default)/documents/stylists/$(stylistId)) &&
+        isSalonOwner(firestore.get(/databases/(default)/documents/stylists/$(stylistId)).data.salonId);
+    }
+
+    // File validation guards
+    function isImage() {
+      return request.resource.contentType.matches('image/.*') &&
+        request.resource.size <= 10 * 1024 * 1024; // 10MB max
+    }
+
+    function isVideo() {
+      return request.resource.contentType.matches('video/.*') &&
+        request.resource.size <= 50 * 1024 * 1024; // 50MB max
+    }
+
+    function isValidMedia() {
+      return isImage() || isVideo();
+    }
+
+    // =========================================================================
+    // STORAGE PATH PERMISSIONS
+    // =========================================================================
+
+    // Salon media and covers: only the salon owner or admin can write
+    match /salons/{salonId}/{allPaths=**} {
+      allow read: if true; // Publicly viewable for discovery
+      allow write: if (isSalonOwner(salonId) || isAdmin()) && isValidMedia();
+    }
+
+    // Stylist photos & portfolios: only the salon owner employing the stylist or admin can write
+    match /stylists/{stylistId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if (isStylistSalonOwner(stylistId) || isAdmin()) && isImage();
+    }
+
+    // User profile images: only the owning user can write
+    match /users/{userId}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && request.auth.uid == userId && isImage();
+    }
+
+    // Deny all anonymous and unauthorized writes by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -36,15 +36,36 @@ export default function AdminPage() {
 
   useEffect(() => {
     const fetchData = async () => {
+      if (!user) return;
       try {
-        const { db } = await import("@/lib/firebase/config");
-        const { collection, getDocs } = await import("firebase/firestore");
-        const salonsSnap = await getDocs(collection(db, "salons"));
-        setSalons(salonsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Salon)));
-        const usersSnap = await getDocs(collection(db, "users"));
-        setUsers(usersSnap.docs.map((d) => ({ ...d.data() } as User)));
+        const token = await user.getIdToken();
+        const headers = { Authorization: `Bearer ${token}` };
+
+        const [salonsRes, usersRes] = await Promise.all([
+          fetch("/api/admin/salons", { headers }),
+          fetch("/api/admin/users", { headers }),
+        ]);
+
+        if (salonsRes.ok) {
+          const data = await salonsRes.json();
+          setSalons(data.salons || []);
+        } else {
+          const err = await salonsRes.json().catch(() => ({}));
+          console.error("Salons fetch error:", err);
+          toast.error(err.error || "Failed to fetch salons (Admin verification required)");
+        }
+
+        if (usersRes.ok) {
+          const data = await usersRes.json();
+          setUsers(data.users || []);
+        } else {
+          const err = await usersRes.json().catch(() => ({}));
+          console.error("Users fetch error:", err);
+          toast.error(err.error || "Failed to fetch users (Admin verification required)");
+        }
       } catch (error) {
-        console.error(error);
+        console.error("Admin fetch error:", error);
+        toast.error("Failed to connect to Admin API");
       } finally {
         setFetching(false);
       }
@@ -53,30 +74,56 @@ export default function AdminPage() {
   }, [user, role]);
 
   const handleSalonStatus = async (salonId: string, status: string) => {
+    if (!user) return;
     try {
-      const { db } = await import("@/lib/firebase/config");
-      const { doc, updateDoc } = await import("firebase/firestore");
-      await updateDoc(doc(db, "salons", salonId), { status });
+      const token = await user.getIdToken();
+      const res = await fetch("/api/admin/salons", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ salonId, status }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update salon");
+      }
+
       setSalons((prev) =>
         prev.map((s) => (s.id === salonId ? { ...s, status } : s))
       );
       toast.success(`Salon ${status}!`);
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to update salon");
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "Failed to update salon";
+      console.error("Update salon error:", msg);
+      toast.error(msg);
     }
   };
 
   const handleDeleteUser = async (uid: string) => {
+    if (!user) return;
     try {
-      const { db } = await import("@/lib/firebase/config");
-      const { doc, deleteDoc } = await import("firebase/firestore");
-      await deleteDoc(doc(db, "users", uid));
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/admin/users?uid=${encodeURIComponent(uid)}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to remove user");
+      }
+
       setUsers((prev) => prev.filter((u) => u.uid !== uid));
-      toast.success("User removed");
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to remove user");
+      toast.success("User removed successfully");
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "Failed to remove user";
+      console.error("Delete user error:", msg);
+      toast.error(msg);
     }
   };
 

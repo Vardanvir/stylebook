@@ -6,7 +6,7 @@ import { useAuthStore } from "@/store/authStore";
 import {
   getStylistsBySalon,
   createStylist,
-  deleteStylist,
+  deactivateStylist,
 } from "@/lib/firebase/firestore";
 import { Stylist } from "@/types";
 import { Input } from "@/components/ui/input";
@@ -104,14 +104,14 @@ export default function ManageStylists() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDeactivate = async (id: string) => {
     try {
-      await deleteStylist(id);
+      await deactivateStylist(id);
       setStylists((prev) => prev.filter((s) => s.id !== id));
-      toast.success("Stylist removed");
+      toast.success("Stylist deactivated");
     } catch (error) {
       console.error(error);
-      toast.error("Failed to remove stylist");
+      toast.error("Failed to deactivate stylist");
     }
   };
 
@@ -276,10 +276,10 @@ export default function ManageStylists() {
                     ))}
                   </div>
                   <button
-                    onClick={() => handleDelete(stylist.id)}
+                    onClick={() => handleDeactivate(stylist.id)}
                     className="w-full border border-red-500/20 hover:border-red-500 text-red-400 hover:text-red-300 py-2 rounded-xl text-sm font-medium transition-all"
                   >
-                    Remove Stylist
+                    Deactivate Stylist
                   </button>
                 </div>
               </motion.div>

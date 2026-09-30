@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getBookingsByCustomer } from "@/lib/firebase/firestore";
+import { getBookingsByCustomer, updateBookingStatusViaApi } from "@/lib/firebase/firestore";
 import { Booking } from "@/types";
 import { useAuthStore } from "@/store/authStore";
 import Link from "next/link";
+import { toast } from "sonner";
 import { motion } from "framer-motion";
 
 const statusColors: Record<string, string> = {
@@ -14,6 +15,7 @@ const statusColors: Record<string, string> = {
   rejected: "bg-red-500/10 text-red-400 border border-red-500/20",
   completed: "bg-[#E8714A]/10 text-[#E8714A] border border-[#E8714A]/20",
   cancelled: "bg-white/5 text-gray-500 border border-white/10",
+  no_show: "bg-purple-500/10 text-purple-400 border border-purple-500/20",
 };
 
 const statusIcons: Record<string, string> = {
@@ -22,6 +24,7 @@ const statusIcons: Record<string, string> = {
   rejected: "❌",
   completed: "🎉",
   cancelled: "🚫",
+  no_show: "👤",
 };
 
 export default function HistoryPage() {
@@ -48,6 +51,23 @@ export default function HistoryPage() {
     };
     if (user) fetchBookings();
   }, [user]);
+
+  const handleCancelBooking = async (bookingId: string) => {
+    if (!user) return;
+    if (!confirm("Are you sure you want to cancel this appointment?")) return;
+
+    try {
+      const token = await user.getIdToken();
+      await updateBookingStatusViaApi(token, bookingId, "cancelled");
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, status: "cancelled" } : b))
+      );
+      toast.success("Appointment cancelled successfully");
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "Failed to cancel appointment";
+      toast.error(msg);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#0a0a0a]">
@@ -121,13 +141,24 @@ export default function HistoryPage() {
                 transition={{ delay: i * 0.05 }}
                 className="bg-white/5 rounded-2xl p-6 border border-white/10 hover:border-[#E8714A]/30 transition-all"
               >
-                <div className="flex items-start justify-between mb-4">
+                <div className="flex items-start justify-between mb-3">
                   <div>
                     <p className="font-serif font-bold text-white text-lg">
                       Booking #{booking.id.slice(0, 8).toUpperCase()}
                     </p>
+                    <p className="text-gray-400 text-sm mt-1">
+                      {booking.salonNameSnapshot ? `📍 ${booking.salonNameSnapshot} • ` : ""}
+                      Stylist: <strong>{booking.stylistNameSnapshot || booking.stylistName || "Stylist"}</strong>
+                    </p>
+                    {booking.serviceNameSnapshot && (
+                      <p className="text-[#E8714A] text-sm font-medium mt-1">
+                        ✂️ {booking.serviceNameSnapshot}
+                        {booking.servicePrice ? ` • ₹${booking.servicePrice}` : ""}
+                        {booking.serviceDurationMinutes ? ` • ${booking.serviceDurationMinutes} mins` : ""}
+                      </p>
+                    )}
                     <p className="text-gray-500 text-sm mt-1">
-                      📅 {booking.date} &nbsp;•&nbsp; 🕐 {booking.timeSlot}
+                      📅 {booking.date} &nbsp;•&nbsp; 🕐 {booking.startTime ? `${booking.startTime} – ${booking.endTime}` : booking.timeSlot}
                     </p>
                   </div>
                   <span
@@ -137,7 +168,7 @@ export default function HistoryPage() {
                   >
                     {statusIcons[booking.status]}{" "}
                     {booking.status.charAt(0).toUpperCase() +
-                      booking.status.slice(1)}
+                      booking.status.slice(1).replace("_", " ")}
                   </span>
                 </div>
 
@@ -147,7 +178,19 @@ export default function HistoryPage() {
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-white/10">
+                <div className="pt-3 border-t border-white/10 flex items-center justify-between">
+                  {(booking.status === "pending" || booking.status === "accepted") ? (
+                    <button
+                      onClick={() => handleCancelBooking(booking.id)}
+                      className="text-red-400 hover:text-red-300 text-sm font-medium transition-all"
+                    >
+                      Cancel Appointment
+                    </button>
+                  ) : (
+                    <span className="text-xs text-gray-600">
+                      Completed or inactive
+                    </span>
+                  )}
                   <Link href={`/book/${booking.stylistId}`}>
                     <button className="text-[#E8714A] text-sm font-medium hover:underline transition-all">
                       Book again →
